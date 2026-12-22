@@ -21,7 +21,6 @@ window-rule {
 
 window-rule {
     match app-id=r#"firefox"#
-    open-on-workspace "☱"
     default-column-width { proportion 0.5; }
     open-focused false
 }
