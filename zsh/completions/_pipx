@@ -1,0 +1,2 @@
+#compdef pipx
+eval "$(register-python-argcomplete --shell zsh pipx)"

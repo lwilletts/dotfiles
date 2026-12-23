@@ -1,3 +1,6 @@
+# custom completions, must be set before compinit
+fpath=($HOME/.zsh/completions $fpath)
+
 # turn autocompletion on
 autoload -Uz compinit
 compinit
@@ -5,6 +8,3 @@ compinit
 # superglobs
 setopt extendedglob
 unsetopt caseglob
-
-# custom completions
-fpath=($fpath $HOME/.zsh/completions)
