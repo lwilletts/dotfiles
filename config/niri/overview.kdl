@@ -21,7 +21,7 @@ layer-rule {
 
 gestures {
     hot-corners {
-        top-right
+        bottom-right
     }
 
     dnd-edge-view-scroll {
