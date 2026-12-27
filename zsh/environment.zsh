@@ -20,7 +20,7 @@ printf '%s\n' "$EXECPATHS" | while read -r EXECPATH; do
 done
 
 export PATH=$(printf '%s\n' "$PATH" | cut -c 2-)
-unset EXECPATH
+enset EXECPATH
 
 # program dots
 export XDG_CONFIG_HOME="$HOME/.config"
@@ -42,6 +42,7 @@ export PAGER="less"
 export MANPAGER='nvim --cmd ":lua vim.g.noplugins=1" +Man!'
 export MANWIDTH=999
 export DEPLOY="$HOME/deploy/ansible-lan"
+export POOL="/mnt/homelab/pool"
 export GAME="$HOME/.steam/steam/steamapps/common"
 export COMPAT="$HOME/.steam/steam/steamapps/compatdata"
 
