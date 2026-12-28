@@ -20,7 +20,7 @@ printf '%s\n' "$EXECPATHS" | while read -r EXECPATH; do
 done
 
 export PATH=$(printf '%s\n' "$PATH" | cut -c 2-)
-enset EXECPATH
+unset EXECPATH
 
 # program dots
 export XDG_CONFIG_HOME="$HOME/.config"
