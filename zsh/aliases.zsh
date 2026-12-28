@@ -30,6 +30,7 @@ alias todo="$EDITOR $HOME/usr/notes/todo.md"
 alias clock="xclock -d -face "Cozette-8" -padding 8 -update 5 2>/dev/null &!"
 alias ffmpeg="ffmpeg -hide_banner"
 alias ffprobe="ffprobe -hide_banner"
+alias transfer="rsync -avh --partial --info=progress2"
 
 # net
 alias net="curl -4 icanhazip.com"
