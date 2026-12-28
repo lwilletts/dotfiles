@@ -30,6 +30,13 @@ window-rule {
     open-focused false
 }
 
+// 3d prints
+window-rule {
+    match app-id="Vtk"
+    open-maximized true
+    open-focused true
+}
+
 // game
 window-rule {
     match app-id=r#"steam|Lutris|heroic"#
