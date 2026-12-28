@@ -19,6 +19,7 @@
     d = diff
     dc = diff --cached
     dr = diff --relative
+    dl = log -p -1 --
     c = commit
     s = status -sb
     sw = switch
@@ -69,5 +70,6 @@
 
 [help]
     autocorrect = 20
+
 [commit]
 	verbose = true
