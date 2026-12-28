@@ -112,8 +112,8 @@ binds {
     // window sizing
     Mod+A { switch-preset-window-height; }
     Mod+R { switch-preset-window-width; }
-    Mod+M { maximize-window-to-edges; }
-    Mod+Shift+M { maximize-column; }
+    Mod+M { maximize-column; }
+    Mod+Shift+M { maximize-window-to-edges; }
     Mod+F { fullscreen-window; }
     Mod+Shift+F { toggle-windowed-fullscreen; }
 
