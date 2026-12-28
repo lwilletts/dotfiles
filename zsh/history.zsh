@@ -1,5 +1,5 @@
 export HISTFILE="$HOME/.histfile"
-export HISTSIZE="5000000"
+export HISTSIZE="500000"
 export SAVEHIST="$HISTSIZE"
 
 setopt share_history

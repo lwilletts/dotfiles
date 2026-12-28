@@ -45,7 +45,3 @@ export DEPLOY="$HOME/deploy/ansible-lan"
 export POOL="/mnt/homelab/pool"
 export GAME="$HOME/.steam/steam/steamapps/common"
 export COMPAT="$HOME/.steam/steam/steamapps/compatdata"
-
-# fzf
-source <(fzf --zsh)
-export FZF_DEFAULT_OPTS='--color=bw'
