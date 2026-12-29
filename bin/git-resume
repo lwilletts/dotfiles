@@ -1,0 +1,21 @@
+#!/bin/sh
+#
+# git-resume
+# reopen the message saved from the last cancelled commit. :wq, :x and ZZ
+# commit by exiting nvim with code 10 (see nvim/ftplugin/gitcommit.lua),
+# any other way of quitting cancels, including :exit
+
+if [ "$1" = --editor ]; then
+    nvim "$2"
+    [ $? -eq 10 ]
+    exit
+fi
+
+file=$(git rev-parse --git-path COMMIT_EDITMSG) || exit 1
+[ -f "$file" ] || { echo "git-resume: no saved message" >&2; exit 1; }
+
+# drop the diff added by commit.verbose, then the comments
+msg=$(sed '/^# -* >8 -*$/,$d' "$file" | git stripspace --strip-comments)
+[ -n "$msg" ] || { echo "git-resume: saved message is empty" >&2; exit 1; }
+
+GIT_RESUME=1 GIT_EDITOR='git-resume --editor' exec git commit -e -m "$msg" "$@"

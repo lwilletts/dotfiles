@@ -31,6 +31,7 @@
     graph = log --graph --oneline --decorate --all
     fix = commit --fixup
     amend = commit --amend --no-edit
+    resume = "!git-resume"
     squash = commit --fixup
     syncmain = "!git fetch --all && git rebase origin/main"
     wtinit = "!git-wt-init"
@@ -72,4 +73,4 @@
     autocorrect = 20
 
 [commit]
-	verbose = true
+    verbose = true
