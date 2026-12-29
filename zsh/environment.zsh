@@ -30,7 +30,6 @@ export LESSHISTFILE="$XDG_CONFIG_HOME/lesshist"
 export HISTFILE="$XDG_CONFIG_HOME/histfile"
 export INPUTRC="$XDG_CONFIG_HOME/inputrc"
 export MAIL="$XDG_CONFIG_HOME/mail"
-export PYTHONPATH="$XDG_CONFIG_HOME"
 export GNUPGHOME="$XDG_CONFIG_HOME"
 
 export VISUAL="nvim"
@@ -41,7 +40,9 @@ alias vim="$VISUAL"
 export PAGER="less"
 export MANPAGER='nvim --cmd ":lua vim.g.noplugins=1" +Man!'
 export MANWIDTH=999
-export DEPLOY="$HOME/deploy/ansible-lan"
-export POOL="/mnt/homelab/pool"
-export GAME="$HOME/.steam/steam/steamapps/common"
-export COMPAT="$HOME/.steam/steam/steamapps/compatdata"
+
+# locations
+hash -d deploy="$HOME/deploy/ansible-lan"
+hash -d pool="/mnt/homelab/pool"
+hash -d game="$HOME/.steam/steam/steamapps/common"
+hash -d compatdata="$HOME/.steam/steam/steamapps/compatdata"
