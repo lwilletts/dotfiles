@@ -67,6 +67,7 @@ wayland() {
     ln $OPTIONS "$DOTFILEDIR/config/jellyfin-tui" "$HOME/.config"
 
     ln $OPTIONS "$DOTFILEDIR/config/qutebrowser/config.py" "$HOME/.config/qutebrowser/config.py"
+    ln $OPTIONS "$DOTFILEDIR/config/qutebrowser/userscripts" "$HOME/.config/qutebrowser"
 
     ln $OPTIONS "$DOTFILEDIR/config/htop" "$HOME/.config"
     ln $OPTIONS $DOTFILEDIR/config/systemd/*.service "$HOME/.config/systemd/user"
