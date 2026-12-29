@@ -3,9 +3,13 @@
 # qute://help/configuring.html
 # qute://help/settings.html
 
+import configparser
 import os
+import subprocess
 from qutebrowser.api import interceptor
-from qutebrowser.utils import objreg, utils
+from qutebrowser.browser.webengine import spell
+from qutebrowser.misc import objects
+from qutebrowser.utils import message, objreg, utils
 from qutebrowser.browser import commands
 from qutebrowser.api import cmdutils
 
@@ -25,7 +29,6 @@ c.backend = 'webengine'
 c.auto_save.interval = 10000
 c.auto_save.session = True
 c.editor.command = ['foot', 'nvim', '{file}', "+call cursor({line}, {column})"]
-c.spellcheck.languages = ['en-GB']
 c.session.lazy_restore = True
 c.confirm_quit = ['downloads']
 c.input.escape_quits_reporter = True
@@ -37,6 +40,43 @@ c.session.lazy_restore = False
 # c.fileselect.handler = 'external'
 # c.fileselect.multiple_files.command = 'fff'
 # c.fileselect.single_file.command = 'fff'
+
+# spellcheck: missing dictionaries are installed in the background, then need a reload
+c.spellcheck.languages = ['en-GB']
+spell_installer = '/usr/share/qutebrowser/scripts/dictcli.py'
+spell_missing = [lang for lang in c.spellcheck.languages if not spell.local_filename(lang)]
+if spell_missing and os.path.exists(spell_installer):
+    subprocess.Popen([spell_installer, 'install', *spell_missing], start_new_session=True,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+# google login: refuses browsers it doesn't know, so look like the installed firefox there.
+# The headers, the user agent and the page script have to agree with each other.
+google_login = 'https://accounts.google.com/*'
+firefox = configparser.ConfigParser()
+firefox.read('/usr/lib/firefox/application.ini')
+firefox = firefox.get('App', 'Version', fallback='162.0').split('.')[0] + '.0'
+firefox_ua = f'Mozilla/5.0 (X11; Linux x86_64; rv:{firefox}) Gecko/20100101 Firefox/{firefox}'
+c.content.site_specific_quirks.skip = ['ua-google']
+config.set('content.headers.user_agent', firefox_ua, google_login)
+config.set('content.headers.custom',
+           {'sec-ch-ua': '', 'sec-ch-ua-mobile': '', 'sec-ch-ua-platform': ''}, google_login)
+google_script = config.configdir / 'greasemonkey' / 'google-login.user.js'
+google_script.parent.mkdir(exist_ok=True)
+google_script.write_text(f"""// ==UserScript==
+// @name Google login as Firefox (written by config.py)
+// @match {google_login}
+// @run-at document-start
+// @qute-js-world main
+// ==/UserScript==
+const set = (key, value) => Object.defineProperty(Navigator.prototype, key,
+    {{get: () => value, configurable: true, enumerable: true}});
+set('userAgent', '{firefox_ua}');
+set('appVersion', '5.0 (X11)');
+set('vendor', '');
+set('productSub', '20100101');
+delete Navigator.prototype.userAgentData;
+delete window.chrome;
+""")
 
 # custom shortcuts
 c.aliases = {'h': 'help', 'q': 'close', 'x': 'quit --save'}
@@ -97,6 +137,10 @@ config.bind('<Shift-Z>', 'mode-leave', mode='passthrough')
 # insert mode
 config.bind('<Escape>', 'mode-leave', mode='insert')
 config.bind('<Shift-Ins>', 'insert-text {primary}', mode='insert')
+
+# proton pass
+config.bind('zl', 'spawn --userscript qute-proton-pass')
+config.bind('zo', 'spawn --userscript qute-proton-pass --totp')
 
 # insert
 c.input.insert_mode.auto_load = False
@@ -1040,3 +1084,7 @@ config.bind('yY', 'yank -s')
 #   - default-public-interface-only: WebRTC should only use the default route used by http. This doesn't expose any local addresses.
 #   - disable-non-proxied-udp: WebRTC should only use TCP to contact peers or servers unless the proxy server supports UDP. This doesn't expose any local addresses either.
 # c.content.webrtc_ip_handling_policy = 'all-interfaces'
+
+# check for errors on load
+if objects.qapp and not config.errors:
+    message.info('Config reloaded')

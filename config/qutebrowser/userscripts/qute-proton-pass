@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Fill logins from Proton Pass in qutebrowser, using pass-cli and fuzzel.
+
+    spawn --userscript qute-proton-pass          fill the username and password
+    spawn --userscript qute-proton-pass --totp   fill the two-factor code
+
+An item is only offered if one of its websites is the page's host or a parent
+domain of it, and never on an http page unless it was saved with http.
+
+Secrets go to the page through a private file that is deleted straight after,
+because qutebrowser logs the text of commands such as fake-key.
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import urlsplit
+
+FILL = """
+(() => {
+    const data = %s;
+    if (window.location.origin !== data.origin) return;
+
+    const visible = (e) => !e.disabled && !e.readOnly && e.getClientRects().length > 0
+        && getComputedStyle(e).visibility !== 'hidden';
+    const inputs = [...document.querySelectorAll('input')].filter(visible);
+    const hint = (e) => [e.autocomplete, e.name, e.id, e.placeholder].join(' ').toLowerCase();
+    const isText = (e) => ['text', 'email', 'tel', 'number', ''].includes(e.type);
+    const fill = (e, value) => {
+        e.focus();
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, value);
+        e.dispatchEvent(new Event('input', {bubbles: true}));
+        e.dispatchEvent(new Event('change', {bubbles: true}));
+    };
+
+    if (data.totp) {
+        const active = inputs.find((e) => e === document.activeElement);
+        const field = inputs.find((e) => e.autocomplete === 'one-time-code')
+            || inputs.find((e) => isText(e) && /otp|2fa|mfa|two.?factor|verification|code/.test(hint(e)))
+            || active;
+        if (field) fill(field, data.totp);
+        return;
+    }
+
+    const password = inputs.find((e) => e.type === 'password' && e.autocomplete !== 'new-password');
+    const texts = inputs.filter(isText);
+    const before = password ? texts.filter((e) => e.form === password.form
+        && e.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING) : [];
+    const username = texts.find((e) => /\\b(username|email)\\b/.test(e.autocomplete))
+        || before.pop()
+        || texts.find((e) => /user|e-?mail|login/.test(hint(e)));
+    if (username && data.username) fill(username, data.username);
+    if (password && data.password) fill(password, data.password);
+})();
+"""
+
+
+class Failure(Exception):
+    pass
+
+
+def qute(command):
+    with open(os.environ["QUTE_FIFO"], "w", encoding="utf-8") as fifo:
+        fifo.write(command + "\n")
+
+
+def message(kind, text):
+    text = " ".join(text.split()).translate(str.maketrans({'"': "'", "\\": "/", ";": ","}))
+    qute(f'message-{kind} "Proton Pass: {text}"')
+
+
+def pass_cli(*args):
+    try:
+        result = subprocess.run(
+            ["pass-cli", *args, "--output", "json"],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False,
+        )
+    except FileNotFoundError:
+        raise Failure("pass-cli is not installed") from None
+    except subprocess.TimeoutExpired:
+        raise Failure("pass-cli took too long") from None
+    if result.returncode != 0:
+        error = result.stderr.lower()
+        if "authenticated client" in error or "logout" in error or "no session" in error:
+            raise Failure("not logged in, run 'pass-cli login' in a terminal")
+        if "lock" in error:
+            raise Failure("locked, run 'pass-cli session unlock' in a terminal")
+        raise Failure(f"'pass-cli {args[0]} {args[1]}' failed, run it in a terminal to see why")
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError:
+        raise Failure("pass-cli gave an answer that could not be read") from None
+
+
+def find(data, *keys):
+    """The first non-empty value of any of these keys, at any depth."""
+    if isinstance(data, dict):
+        for key in keys:
+            if data.get(key):
+                return data[key]
+    if isinstance(data, (dict, list)):
+        for value in data.values() if isinstance(data, dict) else data:
+            found = find(value, *keys)
+            if found:
+                return found
+    return None
+
+
+def rows(data, key):
+    return data.get(key, []) if isinstance(data, dict) else data
+
+
+def matches(saved, page):
+    saved = urlsplit(saved if "://" in saved else f"https://{saved}")
+    host = (saved.hostname or "").removeprefix("www.")
+    if page.scheme != "https" and saved.scheme != page.scheme:
+        return False
+    if not host:
+        return False
+    return page.hostname == host or ("." in host and page.hostname.endswith(f".{host}"))
+
+
+def candidates(page):
+    found = []
+    for vault in rows(pass_cli("vault", "list"), "vaults"):
+        share = find(vault, "share_id")
+        if not share:
+            raise Failure("pass-cli did not say which vaults there are")
+        items = pass_cli("item", "list", "--share-id", share, "--filter-type", "login",
+                         "--filter-state", "active", "--show-secrets")
+        for item in rows(items, "items"):
+            urls = [u if isinstance(u, str) else u.get("url", "")
+                    for key in ("urls", "autofill_urls") for u in find(item, key) or []]
+            if any(matches(url, page) for url in urls):
+                found.append({
+                    "share": share,
+                    "id": item["id"],
+                    "title": find(item, "title") or "Untitled",
+                    "username": find(item, "username") or find(item, "email") or "",
+                    "password": find(item, "password") or "",
+                    "totp": bool(find(item, "totp_uri")),
+                })
+    return found
+
+
+def choose(items):
+    if len(items) == 1:
+        return items[0]
+    labels = [" ".join(f"{i['title']}  {i['username']}".split()) for i in items]
+    result = subprocess.run(
+        ["fuzzel", "--dmenu", "--index", "--prompt", "Proton Pass: "],
+        input="\n".join(labels), capture_output=True, text=True, check=False,
+    )
+    index = result.stdout.strip()
+    return items[int(index)] if index.isdigit() else None
+
+
+def totp_code(item):
+    codes = pass_cli("item", "totp", "--share-id", item["share"], "--item-id", item["id"])
+    code = codes.get("totp") or next(iter(codes.values()), None)
+    if not code:
+        raise Failure(f"{item['title']} has no two-factor code")
+    return str(code)
+
+
+def send(data):
+    script = json.dumps(data).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    handle, path = tempfile.mkstemp(suffix=".js", dir=os.environ["XDG_RUNTIME_DIR"])
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as file:
+            file.write(FILL.replace("%s", script, 1))
+        qute(f"jseval --quiet --file {path}")
+        qute("mode-enter insert")
+        time.sleep(2)  # qutebrowser reads the file after this script has asked it to
+    finally:
+        os.unlink(path)
+
+
+def main():
+    totp = "--totp" in sys.argv[1:]
+    page = urlsplit(os.environ.get("QUTE_URL", ""))
+    if page.scheme not in ("http", "https") or not page.hostname:
+        raise Failure("this page is not a website")
+
+    items = [i for i in candidates(page) if i["totp"] or not totp]
+    if not items:
+        raise Failure(f"no {'two-factor code' if totp else 'login'} saved for {page.hostname}")
+    item = choose(items)
+    if not item:
+        return
+
+    port = page.port if page.port != {"http": 80, "https": 443}[page.scheme] else None
+    host = f"[{page.hostname}]" if ":" in page.hostname else page.hostname
+    data = {"origin": f"{page.scheme}://{host}" + (f":{port}" if port else "")}
+    if totp:
+        data["totp"] = totp_code(item)
+    else:
+        data.update(username=item["username"], password=item["password"])
+    send(data)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Failure as error:
+        message("error", str(error))
+        sys.exit(1)
