@@ -3,25 +3,6 @@ bindboth() {
     bindkey -M vicmd "$@"
 }
 
-# redefine history widgets to drop into cmd mode
-widget-vicmd() {
-    local cur=$CURSOR
-    zle .${WIDGET%-vicmd}
-    zle vi-cmd-mode
-    CURSOR=$cur
-}
-
-
-# history expansion
-for W in \
-    up-line-or-history  \
-    down-line-or-history \
-    history-beginning-search-forward \
-    history-beginning-search-backward
-do
-    zle -N ${W}-vicmd widget-vicmd
-done
-
 zle -N edit-command-line
 bindkey -M vicmd v edit-command-line
 autoload -U edit-command-line
@@ -42,9 +23,26 @@ bindboth "^[[4~" end-of-line
 bindboth "^[[F"  end-of-line
 bindboth "^[OF"  end-of-line
 
-# C-n && C-p | Search History
-bindboth "^P" up-line-or-search
-bindboth "^N" down-line-or-search
+# C-p && C-n | Search History by what's typed so far
+autoload -Uz up-line-or-beginning-search down-line-or-beginning-search
+zle -N up-line-or-beginning-search
+zle -N down-line-or-beginning-search
+bindboth "^P" up-line-or-beginning-search
+bindboth "^N" down-line-or-beginning-search
+
+# text objects, such as ci" and da(
+autoload -Uz select-quoted select-bracketed
+zle -N select-quoted
+zle -N select-bracketed
+for m in viopp visual; do
+    for c in {a,i}{\',\",\`}; do
+        bindkey -M $m -- $c select-quoted
+    done
+    for c in {a,i}${(s..)^:-'()[]{}<>bB'}; do
+        bindkey -M $m -- $c select-bracketed
+    done
+done
+unset m c
 
 # Shift-Tab Previous Entry
 bindboth '^[[Z' reverse-menu-complete
