@@ -6,6 +6,9 @@ zle -N zle-keymap-select
 # no cd required
 setopt autocd nomatch notify
 
+# cd -<Tab> lists recent directories
+setopt auto_pushd pushd_ignore_dups pushd_silent
+
 # accent chars
 setopt combining_chars
 
