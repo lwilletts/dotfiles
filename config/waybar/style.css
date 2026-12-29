@@ -113,7 +113,7 @@ tooltip label {
 }
 
 #battery.discharging {
-    color: @grey;
+    color: @white;
 }
 
 #battery.charging {
@@ -121,7 +121,7 @@ tooltip label {
 }
 
 #battery.full, #battery.plugged {
-    color: @white;
+    color: @bright;
 }
 
 #battery.warning:not(.charging) {
