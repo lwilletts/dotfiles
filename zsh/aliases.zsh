@@ -40,13 +40,12 @@ alias wget="wget --no-hsts"
 alias pl="ansible-playbook"
 alias role="ansible-galaxy role init"
 alias vault="ansible-vault"
-alias deploy="cd $HOME/deploy/ansible-lan"
 
 # oneliners
 alias coin="curl -s rate.sx"
 alias btc="curl -s rate.sx/btc"
-alias latency="sudo tc qdisc add dev enp10s0u1c2 root netem delay 72ms"
-alias reseteth="sudo tc qdisc del dev enp10s0u1c2 root"
+alias latency='eth=$(ethdev) && sudo tc qdisc add dev $eth root netem delay 72ms'
+alias reseteth='eth=$(ethdev) && sudo tc qdisc del dev $eth root'
 alias stress="stress-ng --cpu 16 --timeout 60s --metrics-brief"
 
 # file handling
