@@ -11,7 +11,6 @@ include "animations.kdl"
 spawn-at-startup "steam" "-silent"
 spawn-at-startup "xwayland-satellite" ":0"
 // spawn-at-startup "/home/fyr/.bin/niri-centre"
-spawn-at-startup "wl-paste --primary --watch wl-copy"
 
 prefer-no-csd
 screenshot-path "~/%s.png"
