@@ -29,7 +29,7 @@ vim.opt.list = true
 vim.opt.listchars = { tab = "> " }
 
 -- text behaviour
-vim.opt.autochdir = true
+vim.opt.autochdir = false
 vim.opt.autoindent = false
 vim.opt.clipboard = 'unnamed,unnamedplus'
 vim.opt.formatoptions:remove('cro')
