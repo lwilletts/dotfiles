@@ -1,0 +1,42 @@
+#!/bin/sh
+#
+# fullcharge-next [status|cancel]
+# charge the battery to 100% once, the next time the charger is connected.
+# tlp restores the usual limits on unplugging or reboot
+
+unit=tlp-fullcharge-once
+bat=/sys/class/power_supply/BAT0
+
+case "$1" in
+    '')
+        if systemctl -q is-active "$unit"; then
+            printf '%s\n' "fullcharge-next: already waiting for the charger"
+            exit
+        fi
+        # wait a little after plugging in, so tlp can switch profile first
+        sudo systemd-run --quiet --collect --unit="$unit" sh -c '
+            until grep -q 1 /sys/class/power_supply/AC/online; do sleep 5; done
+            sleep 5
+            exec tlp fullcharge BAT0' || exit 1
+        printf '%s\n' "fullcharge-next: will charge to 100% when the charger is connected"
+        ;;
+    status)
+        if systemctl -q is-active "$unit"; then
+            printf '%s\n' "waiting for the charger"
+        else
+            printf '%s\n' "not waiting"
+        fi
+        printf '%s\n' "limits: $(cat "$bat/charge_control_start_threshold")-$(cat "$bat/charge_control_end_threshold")%"
+        ;;
+    cancel)
+        if systemctl -q is-active "$unit"; then
+            sudo systemctl stop "$unit" && printf '%s\n' "fullcharge-next: cancelled"
+        else
+            printf '%s\n' "fullcharge-next: not waiting"
+        fi
+        ;;
+    *)
+        printf '%s\n' "usage: fullcharge-next [status|cancel]" >&2
+        exit 2
+        ;;
+esac
