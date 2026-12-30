@@ -260,7 +260,7 @@ c.content.autoplay = False
 # javascript
 c.content.javascript.enabled = True
 c.content.javascript.can_open_tabs_automatically = False
-c.content.javascript.clipboard = 'none'
+c.content.javascript.clipboard = 'access'
 c.content.javascript.alert = True
 c.content.javascript.prompt = True
 
