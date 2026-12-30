@@ -3,12 +3,17 @@
 
     spawn --userscript qute-proton-pass          fill the username and password
     spawn --userscript qute-proton-pass --totp   fill the two-factor code
+    qute-proton-pass --refresh                   prepare the index, run by config.py
 
 An item is only offered if one of its websites is the page's host or a parent
 domain of it, and never on an http page unless it was saved with http.
 
-Secrets go to the page through a private file that is deleted straight after,
-because qutebrowser logs the text of commands such as fake-key.
+To be quick, the titles, usernames and websites of all logins are remembered in
+memory-backed storage until logout. A login saved less than a minute after the
+index was made can take until then to be offered.
+
+Passwords are never written to a file. They go to the page through this process's
+own memory, because qutebrowser logs the text of commands such as fake-key.
 """
 
 import json
@@ -19,10 +24,15 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
+INDEX = os.path.join(os.environ["XDG_RUNTIME_DIR"], "qute-proton-pass.json")
+INDEX_MAX_AGE = 600  # seconds before the index is refreshed in the background
+INDEX_MIN_AGE = 60  # seconds the index is trusted when it has nothing for a page
+
 FILL = """
 (() => {
     const data = %s;
-    if (window.location.origin !== data.origin) return;
+    const say = (text) => `Proton Pass: ${text}`;
+    if (window.location.origin !== data.origin) return say('the page changed, nothing was filled');
 
     const visible = (e) => !e.disabled && !e.readOnly && e.getClientRects().length > 0
         && getComputedStyle(e).visibility !== 'hidden';
@@ -39,27 +49,47 @@ FILL = """
     if (data.totp) {
         const active = inputs.find((e) => e === document.activeElement);
         const field = inputs.find((e) => e.autocomplete === 'one-time-code')
-            || inputs.find((e) => isText(e) && /otp|2fa|mfa|two.?factor|verification|code/.test(hint(e)))
-            || active;
-        if (field) fill(field, data.totp);
-        return;
+            || inputs.find((e) => isText(e) && /otp|2fa|mfa|two.?factor|verification|code/.test(hint(e)));
+        const boxes = inputs.filter((e) => (isText(e) || e.type === 'password') && e.maxLength === 1);
+        if (boxes.length === data.totp.length && (!field || boxes.includes(field))) {
+            boxes.forEach((box, i) => fill(box, data.totp[i]));
+        } else if (field || active) {
+            fill(field || active, data.totp);
+        } else {
+            return say('no field found for the two-factor code');
+        }
+        return say('filled the two-factor code');
     }
 
-    const password = inputs.find((e) => e.type === 'password' && e.autocomplete !== 'new-password');
+    const passwords = inputs.filter((e) => e.type === 'password');
+    const password = passwords.find((e) => e.autocomplete !== 'new-password')
+        || (passwords.length === 1 ? passwords[0] : undefined);
     const texts = inputs.filter(isText);
     const before = password ? texts.filter((e) => e.form === password.form
         && e.compareDocumentPosition(password) & Node.DOCUMENT_POSITION_FOLLOWING) : [];
     const username = texts.find((e) => /\\b(username|email)\\b/.test(e.autocomplete))
         || before.pop()
         || texts.find((e) => /user|e-?mail|login/.test(hint(e)));
-    if (username && data.username) fill(username, data.username);
-    if (password && data.password) fill(password, data.password);
+    const filled = [];
+    if (username && data.username) {
+        fill(username, data.username);
+        filled.push('username');
+    }
+    if (password && data.password) {
+        fill(password, data.password);
+        filled.push('password');
+    }
+    return say(filled.length ? `filled the ${filled.join(' and ')}` : 'no login field found');
 })();
 """
 
 
 class Failure(Exception):
     pass
+
+
+class Refused(Failure):
+    """pass-cli is logged in and unlocked, but the request itself failed."""
 
 
 def qute(command):
@@ -88,7 +118,7 @@ def pass_cli(*args):
             raise Failure("not logged in, run 'pass-cli login' in a terminal")
         if "lock" in error:
             raise Failure("locked, run 'pass-cli session unlock' in a terminal")
-        raise Failure(f"'pass-cli {args[0]} {args[1]}' failed, run it in a terminal to see why")
+        raise Refused(f"'pass-cli {args[0]} {args[1]}' failed, run it in a terminal to see why")
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError:
@@ -109,12 +139,11 @@ def find(data, *keys):
     return None
 
 
-def rows(data, key):
-    return data.get(key, []) if isinstance(data, dict) else data
-
-
 def matches(saved, page):
-    saved = urlsplit(saved if "://" in saved else f"https://{saved}")
+    try:
+        saved = urlsplit(saved if "://" in saved else f"https://{saved}")
+    except ValueError:
+        return False
     host = (saved.hostname or "").removeprefix("www.")
     if page.scheme != "https" and saved.scheme != page.scheme:
         return False
@@ -123,27 +152,76 @@ def matches(saved, page):
     return page.hostname == host or ("." in host and page.hostname.endswith(f".{host}"))
 
 
-def candidates(page):
-    found = []
-    for vault in rows(pass_cli("vault", "list"), "vaults"):
-        share = find(vault, "share_id")
-        if not share:
-            raise Failure("pass-cli did not say which vaults there are")
-        items = pass_cli("item", "list", "--share-id", share, "--filter-type", "login",
-                         "--filter-state", "active", "--show-secrets")
-        for item in rows(items, "items"):
-            urls = [u if isinstance(u, str) else u.get("url", "")
-                    for key in ("urls", "autofill_urls") for u in find(item, key) or []]
-            if any(matches(url, page) for url in urls):
-                found.append({
-                    "share": share,
-                    "id": item["id"],
-                    "title": find(item, "title") or "Untitled",
-                    "username": find(item, "username") or find(item, "email") or "",
-                    "password": find(item, "password") or "",
-                    "totp": bool(find(item, "totp_uri")),
-                })
-    return found
+def websites(item):
+    never = {u["url"] for u in find(item, "autofill_urls") or [] if u.get("mode") == "Never"}
+    return [url for url in find(item, "urls") or [] if url not in never]
+
+
+def fetch_vault(vault):
+    """Each login in a vault, as what the index keeps of it and all of it."""
+    items = pass_cli("item", "list", f"--share-id={vault['share_id']}", "--filter-type", "login",
+                     "--filter-state", "active", "--show-secrets")
+    return [({
+        "share": vault["share_id"],
+        "id": item["id"],
+        "title": find(item, "title") or "Untitled",
+        "username": find(item, "username") or find(item, "email") or "",
+        "urls": websites(item),
+        "totp": bool(find(item, "totp_uri")),
+    }, item) for item in items["items"]]
+
+
+def refresh_index():
+    """Write the index, and return it with the full logins, which are only held in memory."""
+    from concurrent.futures import ThreadPoolExecutor  # slow to load and rarely needed
+
+    vaults = pass_cli("vault", "list")["vaults"]
+    with ThreadPoolExecutor(8) as pool:
+        found = [pair for pairs in pool.map(fetch_vault, vaults) for pair in pairs]
+    index = [item for item, _ in found]
+    handle, path = tempfile.mkstemp(dir=os.path.dirname(INDEX))
+    with os.fdopen(handle, "w", encoding="utf-8") as file:
+        json.dump(index, file)
+    os.replace(path, INDEX)
+    return index, {(item["share"], item["id"]): login for item, login in found}
+
+
+def index_age():
+    try:
+        return time.time() - os.path.getmtime(INDEX)
+    except FileNotFoundError:
+        return float("inf")
+
+
+def refresh_old_index():
+    if index_age() > INDEX_MAX_AGE:
+        try:
+            refresh_index()
+        except Failure:
+            pass  # nobody is waiting for this, and the next fill will say what is wrong
+
+
+def forget_index():
+    try:
+        os.unlink(INDEX)
+    except FileNotFoundError:
+        pass
+
+
+def candidates(page, totp):
+    def matching(index):
+        return [i for i in index if (i["totp"] or not totp)
+                and any(matches(url, page) for url in i["urls"])]
+
+    try:
+        with open(INDEX, encoding="utf-8") as file:
+            found = matching(json.load(file))
+        if found or index_age() < INDEX_MIN_AGE:
+            return found, {}
+    except (FileNotFoundError, json.JSONDecodeError):
+        pass
+    index, logins = refresh_index()
+    return matching(index), logins
 
 
 def choose(items):
@@ -158,9 +236,25 @@ def choose(items):
     return items[int(index)] if index.isdigit() else None
 
 
+def ask(command, item):
+    try:
+        return pass_cli("item", command, f"--share-id={item['share']}", f"--item-id={item['id']}")
+    except Refused:
+        forget_index()
+        raise Failure(f"could not get {item['title']}, try again in case it was moved or deleted") from None
+
+
+def fetch(item, page, logins):
+    login = logins.get((item["share"], item["id"])) or ask("view", item)
+    if not any(matches(url, page) for url in websites(login)):
+        forget_index()
+        raise Failure(f"{item['title']} has changed, try again")
+    return {"username": find(login, "username") or find(login, "email") or "",
+            "password": find(login, "password") or ""}
+
+
 def totp_code(item):
-    codes = pass_cli("item", "totp", "--share-id", item["share"], "--item-id", item["id"])
-    code = codes.get("totp") or next(iter(codes.values()), None)
+    code = ask("totp", item).get("totp")
     if not code:
         raise Failure(f"{item['title']} has no two-factor code")
     return str(code)
@@ -168,24 +262,26 @@ def totp_code(item):
 
 def send(data):
     script = json.dumps(data).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
-    handle, path = tempfile.mkstemp(suffix=".js", dir=os.environ["XDG_RUNTIME_DIR"])
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as file:
-            file.write(FILL.replace("%s", script, 1))
-        qute(f"jseval --quiet --file {path}")
-        qute("mode-enter insert")
-        time.sleep(2)  # qutebrowser reads the file after this script has asked it to
-    finally:
-        os.unlink(path)
+    with os.fdopen(os.memfd_create("qute-proton-pass"), "w", encoding="utf-8") as memory:
+        memory.write(FILL.replace("%s", script, 1))
+        memory.flush()
+        qute(f"jseval --file /proc/{os.getpid()}/fd/{memory.fileno()}")
+        qute("mode-enter insert")  # mode-leave shows an error if already in normal mode
+        qute("mode-leave")
+        time.sleep(2)  # qutebrowser reads this memory after this script has asked it to
 
 
 def main():
+    if "--refresh" in sys.argv[1:]:
+        refresh_old_index()
+        return
+
     totp = "--totp" in sys.argv[1:]
     page = urlsplit(os.environ.get("QUTE_URL", ""))
     if page.scheme not in ("http", "https") or not page.hostname:
         raise Failure("this page is not a website")
 
-    items = [i for i in candidates(page) if i["totp"] or not totp]
+    items, logins = candidates(page, totp)
     if not items:
         raise Failure(f"no {'two-factor code' if totp else 'login'} saved for {page.hostname}")
     item = choose(items)
@@ -198,8 +294,9 @@ def main():
     if totp:
         data["totp"] = totp_code(item)
     else:
-        data.update(username=item["username"], password=item["password"])
+        data.update(fetch(item, page, logins))
     send(data)
+    refresh_old_index()
 
 
 if __name__ == "__main__":

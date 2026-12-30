@@ -141,6 +141,10 @@ config.bind('<Shift-Ins>', 'insert-text {primary}', mode='insert')
 # proton pass
 config.bind('zl', 'spawn --userscript qute-proton-pass')
 config.bind('zo', 'spawn --userscript qute-proton-pass --totp')
+proton_pass = config.configdir / 'userscripts' / 'qute-proton-pass'
+if proton_pass.exists():
+    subprocess.Popen([proton_pass, '--refresh'], start_new_session=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 # insert
 c.input.insert_mode.auto_load = False
