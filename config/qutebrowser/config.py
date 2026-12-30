@@ -3,7 +3,6 @@
 # qute://help/configuring.html
 # qute://help/settings.html
 
-import configparser
 import os
 import subprocess
 from qutebrowser.api import interceptor
@@ -49,34 +48,32 @@ if spell_missing and os.path.exists(spell_installer):
     subprocess.Popen([spell_installer, 'install', *spell_missing], start_new_session=True,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-# google login: refuses browsers it doesn't know, so look like the installed firefox there.
-# The headers, the user agent and the page script have to agree with each other.
-google_login = 'https://accounts.google.com/*'
-firefox = configparser.ConfigParser()
-firefox.read('/usr/lib/firefox/application.ini')
-firefox = firefox.get('App', 'Version', fallback='162.0').split('.')[0] + '.0'
-firefox_ua = f'Mozilla/5.0 (X11; Linux x86_64; rv:{firefox}) Gecko/20100101 Firefox/{firefox}'
+# google login: refuses browsers that pretend to be another one, but accepts the real engine
 c.content.site_specific_quirks.skip = ['ua-google']
-config.set('content.headers.user_agent', firefox_ua, google_login)
-config.set('content.headers.custom',
-           {'sec-ch-ua': '', 'sec-ch-ua-mobile': '', 'sec-ch-ua-platform': ''}, google_login)
-google_script = config.configdir / 'greasemonkey' / 'google-login.user.js'
-google_script.parent.mkdir(exist_ok=True)
-google_script.write_text(f"""// ==UserScript==
-// @name Google login as Firefox (written by config.py)
-// @match {google_login}
-// @run-at document-start
-// @qute-js-world main
-// ==/UserScript==
-const set = (key, value) => Object.defineProperty(Navigator.prototype, key,
-    {{get: () => value, configurable: true, enumerable: true}});
-set('userAgent', '{firefox_ua}');
-set('appVersion', '5.0 (X11)');
-set('vendor', '');
-set('productSub', '20100101');
-delete Navigator.prototype.userAgentData;
-delete window.chrome;
-""")
+config.set('content.headers.user_agent',
+           'Mozilla/5.0 ({os_info}) AppleWebKit/{webkit_version} (KHTML, like Gecko) '
+           '{qt_key}/{qt_version} {upstream_browser_key}/{upstream_browser_version_short} '
+           'Safari/{webkit_version}', 'https://accounts.google.com/*')
+
+# google login: when another site redirects there, Qt counts Google's own cookies as third-party.
+# The cookie module isn't loaded yet when this file first runs, so wait for the first request.
+google_login_hosts = {'accounts.google.com', 'accounts.youtube.com'}
+
+def allow_google_login_cookies(_request):
+    from qutebrowser.browser.webengine import cookies, webenginesettings
+    accept = getattr(cookies, '_accept_cookie', None)
+    if accept is None or accept.__name__ == 'accept_google_login':
+        return
+
+    def accept_google_login(request):
+        return request.origin.host() in google_login_hosts or accept(request)
+
+    cookies._accept_cookie = accept_google_login
+    for profile in (webenginesettings.default_profile, webenginesettings.private_profile):
+        if profile is not None:
+            cookies.install_filter(profile)
+
+interceptor.register(allow_google_login_cookies)
 
 # custom shortcuts
 c.aliases = {'h': 'help', 'q': 'close', 'x': 'quit --save'}
