@@ -1,0 +1,60 @@
+#!/bin/bash
+#
+# mail-setup
+# sign in to Proton Mail Bridge and save its certificate and password.
+# the settings come from [sendemail] in ~/.gitconfig, and the mail Ansible
+# role installs everything else
+
+set -euo pipefail
+
+service=protonmail-bridge.service
+imap_port=1143
+
+if ! address=$(git config --get sendemail.smtpUser) \
+    || ! host=$(git config --get sendemail.smtpServer) \
+    || ! smtp_port=$(git config --get sendemail.smtpServerPort) \
+    || ! certificate=$(git config --type=path --get sendemail.smtpSSLCertPath); then
+    printf '%s\n' "mail-setup: no [sendemail] settings found in ~/.gitconfig" >&2
+    exit 1
+fi
+
+if ! bridge=$(command -v protonmail-bridge-core || command -v protonmail-bridge); then
+    printf '%s\n' "mail-setup: Proton Mail Bridge isn't installed, run the mail Ansible role first" >&2
+    exit 1
+fi
+
+systemctl --user stop "$service"
+trap 'systemctl --user start "$service"' EXIT
+
+printf '%s\n' "Bridge's own prompt opens next. In it, enter:"
+printf '%s\n' "  login    sign in to Proton (skip this if you already have)"
+printf '%s\n' "  info     show the Bridge password, and copy it"
+printf '%s\n' "  exit     come back here"
+"$bridge" --cli
+
+systemctl --user start "$service"
+trap - EXIT
+
+printf '%s\n' "Waiting for Bridge to start"
+for ((i = 0; i < 60; i++)); do
+    pem=$(openssl s_client -starttls smtp -connect "$host:$smtp_port" -showcerts </dev/null 2>/dev/null \
+        | sed -n '/BEGIN CERTIFICATE/,/END CERTIFICATE/p') || true
+    [ -z "$pem" ] || break
+    sleep 1
+done
+if [ -z "$pem" ]; then
+    printf '%s\n' "Bridge didn't start. See: journalctl --user -u $service" >&2
+    exit 1
+fi
+printf '%s\n' "$pem" > "$certificate"
+
+read -rsp "Bridge password: " password
+printf '\n'
+if ! printf '%s\n' "user = \"$address:$password\"" \
+    | curl --silent --show-error --output /dev/null --ssl-reqd --cacert "$certificate" \
+        --config - "imap://$host:$imap_port/"; then
+    printf '%s\n' "Bridge refused the password, so it wasn't saved. Run mail-setup again." >&2
+    exit 1
+fi
+printf '%s' "$password" | secret-tool store --label "Proton Mail Bridge" service protonmail-bridge
+printf '%s\n' "Mail is ready. Start it with: neomutt"

@@ -74,3 +74,24 @@
 
 [commit]
     verbose = true
+
+[am]
+    threeWay = true
+
+[format]
+    useAutoBase = whenAble
+
+[sendemail]
+    smtpServer = 127.0.0.1
+    smtpServerPort = 1025
+    smtpEncryption = tls
+    smtpUser = laurencewilletts@protonmail.com
+    smtpSSLCertPath = ~/.config/neomutt/bridge.pem
+    annotate = true
+    confirm = always
+    thread = true
+    chainReplyTo = false
+    suppressCc = self
+
+[credential "smtp://127.0.0.1:1025"]
+    helper = "!f() { test \"$1\" = get && printf 'password=%s\\n' \"$(secret-tool lookup service protonmail-bridge)\"; }; f"
